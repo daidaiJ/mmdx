@@ -4,6 +4,28 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned per [Semantic Versioning](https://semver.org/).
 
+## [2.5.0] - 2026-12-18
+
+### HTML export (added)
+
+- `.html` / `.htm` input now exports **PDF**: `-f pdf` (PDF only) and `-f both` (PNG + PDF), reusing the same Chromium print pipeline (`printBackground: true`, `preferCSSPageSize: true`) so in-page `@page` and `@media print` rules apply. Paper presets: A4 by default (`a4` and `column` both use A4 with 12mm margins), `slide` 16.667×9.375in, `square` 11.25×11.25in; output is `<input>.pdf` next to the input, and `-o` may name an exact `.pdf` file
+- `-f pdf` applies to `.html` input only; other inputs fail with `--format pdf applies to .html documents only` (exit 2). On `.html`, explicit `-f both` writes PNG + PDF, and `-f svg` still degrades to PNG with a note
+- Added the **local preview workspace** `mmdx preview <file.html>`: a Bun server bound to `127.0.0.1` (random port plus a per-run token); the document renders as-is in an opaque-origin sandbox iframe (`sandbox="allow-scripts allow-forms allow-popups"`, no `allow-same-origin`), and host and document talk only through a token-checked `postMessage` bridge; static files are confined to the input directory, and PDF rendering uses a temporary random route
+  - **Text editing**: double-click a body paragraph, or toggle "编辑文字" and click; only text leaves change (`contenteditable="plaintext-only"`), committed on blur / `Esc` and recorded in the edits list
+  - **Annotations**: select text → floating "＋ 批注" (records exact quote, prefix/suffix anchors, offset); toggle "元素批注" and click an element (selector, tag, snippet, page-relative rect); the sidebar holds comments, resolves items, and re-anchors from anchors after reload
+  - **Feedback**: "复制反馈" copies a structured Markdown prompt (open annotations plus every manual text edit's before/after) for the next AI turn, and persists it to `.mmdx/<file>.review.json` next to the input
+  - **Write-back and export**: "保存 HTML" (`Ctrl+S`) writes the edited DOM back to the source file and strips editor-injected attributes and the bridge script; "导出 PDF" runs the Chromium print pipeline with the chosen `--preset` next to the input
+  - Options: `--port <n>`, `--no-open`, `--preset a4|slide|square` (`a4` default, `column` also A4), `--browser <path>`, `-q` / `-h` / `-v`
+- Research and trade-offs live in [docs/research-html-pdf-preview.md](docs/research-html-pdf-preview.md): against Gemini / Codex document-style HTML rendering, it evaluates Tiptap / BlockNote / Plate, Paged.js, Shiki, KaTeX, Playwright, `@react-pdf/renderer`, `epub-gen-memory` and combinations; this release takes the CLI-first route (no HTML structure rewrite, zero new runtime dependencies), with EPUB deferred
+
+### Tests
+
+- `tests/run.ts` grew to **242/242**: the new `PDF export + preview workspace` block covers HTML PDF single and dual formats, exact `.pdf` output, preset paper mapping, preview routes and token checks, annotation / edit sidecar contract, feedback Markdown, save-HTML stripping, and path-traversal guards
+
+### Docs
+
+- README / README.en, HUMAN_GUIDE / .en (`.html` input table, `-f` flag, HTML chapter expanded to screenshots and preview, troubleshooting table), AGENT_GUIDE / .en (HTML export section adds PDF and the preview feedback loop), `skill/references/troubleshooting.md`, and `docs/EXTENSIONS(.en).md`
+
 ## [2.4.0] - 2026-11-28
 
 ### Engine (Pele 1.13.0)
@@ -271,6 +293,7 @@ First stable release.
 
 - `mmdx-windows-x64.exe` — windows x64 single file (no Node; needs system Edge/Chrome)
 
+[2.5.0]: https://github.com/daidaiJ/mmdx/releases/tag/v2.5.0
 [2.3.0]: https://github.com/daidaiJ/mmdx/releases/tag/v2.3.0
 [2.2.0]: https://github.com/daidaiJ/mmdx/releases/tag/v2.2.0
 [2.1.0]: https://github.com/daidaiJ/mmdx/releases/tag/v2.1.0

@@ -11,8 +11,8 @@
 | 档位 | 场景 | 路径 | 产物 | 单图成本 |
 | --- | --- | --- | --- | --- |
 | **高速**（默认） | 流程/审批/轻量数据图/版式块——周报贴片、投屏、高频可验收 | 围栏（mermaid 图型 + 扩展块），按[选型速查](#选型速查) | PNG @2x；mermaid 图型另有矢量 SVG | ~0.3–1.5k token，秒级 |
-| **精美**（低频） | 封面/方案插图——editorial 质感、一次性 | 手绘 HTML（[vendored diagram-design 规格](../skill/editorial/README.md)）→ [HTML 文件导出](#html-文件导出) | PNG @3x | ~10–20k token，分钟级 |
-| **叙事**（低频） | 多图解释页 / diff·plan 评审页 / recap / 幻灯片页 | explain starter 装配 HTML（[vendored visual-explainer 规格](../skill/explain/README.md)）→ 同一条导出命令 | PNG @3x | 分钟级 |
+| **精美**（低频） | 封面/方案插图——editorial 质感、一次性 | 手绘 HTML（[vendored diagram-design 规格](../skill/editorial/README.md)）→ [HTML 文件导出](#html-文件导出) | PNG @3x，可另出 PDF | ~10–20k token，分钟级 |
+| **叙事**（低频） | 多图解释页 / diff·plan 评审页 / recap / 幻灯片页 | explain starter 装配 HTML（[vendored visual-explainer 规格](../skill/explain/README.md)）→ 同一条导出命令 | PNG @3x / PDF / `mmdx preview` 批注 | 分钟级 |
 
 统一经 mmdx 导出，一次栅格化、超采样、内嵌中文字体——清晰度是构造保证。要更高保真加 `--scale 3`，不要放大已出的 PNG。
 
@@ -78,7 +78,7 @@ mmdx card --in note.md -t openai --tone neutral --width 600 -o card.png
 mmdx doc.md --title "架构总览" --author "张三" --copyright "© 2026 Acme" --meta project=支付平台
 ```
 
-聊天/幻灯片 `-f png` 或 `--preset slide|a4|square|column`（preset 未显式 `-f` 时默认 png）。**投屏 / PPT / 上会 / 周会 / 大屏** 必须 `--preset slide`（字号 18 + 加粗描边），并带 `--title`；不要用 `--css` 手调对比度，也不要把深色页面投会议室。聊天/窄栏用 `--preset column`（800px@2，字号 18、标签换行 200px），流程图用 `TD`——不要加宽 `--width`（缩完字更小）。飞书卡片 `square`，Word `a4`。`both` 仅开发者嵌 Markdown。显式 `--width`/`--scale`/`-f` 覆盖 preset。跟 VI：`--brand #2563EB`（只改强调色；投影不要用过浅的蓝）。`--json.warnings` 出现 `column-landscape` / `column-shrink` → 改 `flowchart TD` 或拆图。
+聊天/幻灯片 `-f png` 或 `--preset slide|a4|square|column`（preset 未显式 `-f` 时默认 png）。**投屏 / PPT / 上会 / 周会 / 大屏** 必须 `--preset slide`（字号 18 + 加粗描边），并带 `--title`；不要用 `--css` 手调对比度，也不要把深色页面投会议室。聊天/窄栏用 `--preset column`（800px@2，字号 18、标签换行 200px），流程图用 `TD`——不要加宽 `--width`（缩完字更小）。飞书卡片 `square`，Word `a4`。`both` 仅用于开发嵌 Markdown，或 `.html` 输入需要 PNG + PDF 一起出。显式 `--width`/`--scale`/`-f` 覆盖 preset。跟 VI：`--brand #2563EB`（只改强调色；投影不要用过浅的蓝）。`--json.warnings` 出现 `column-landscape` / `column-shrink` → 改 `flowchart TD` 或拆图。
 
 只有 Pele 一个引擎，没有 `--engine` / `--layout` 开关；Pele 解析不了的写法直接 `Parsing error`（exit 1），改写成等价图型。`-f svg` 默认烘焙颜色，`--svg-themeable` 才保留 CSS 变量。
 
@@ -88,15 +88,20 @@ PNG 默认 `balanced` 调色板量化（约 41% 体积，p99 边缘 ΔE ≤0.035
 
 ## HTML 文件导出
 
-触发：用户给了/生成了 HTML 文件要「导出图片 / 截图 / 转 PNG」，或要 editorial 封面、叙事解释页。
+触发：用户给了/生成了 HTML 文件要「导出图片 / 截图 / 转 PNG / 转 PDF / 预览批注」，或要 editorial 封面、叙事解释页。
 
 ```bash
 mmdx page.html -o out/page.png --scale 3    # 3x 高保真（印刷/大屏）；默认 2 够 PPT
 mmdx page.html --background transparent     # 透明底需显式传
+mmdx report.html -f pdf                     # HTML → PDF（默认 A4；preset slide 16:9、square 方形）
+mmdx report.html -f both                    # PNG + PDF
+mmdx preview report.html --no-open          # 本地预览：改字 / 批注 / 复制反馈 / 保存 HTML / 导出 PDF
 ```
 
 - 只认独立 `.html` / `.htm` 文件；`.md` 里写 ` ```html ` 围栏**无效**。页面样式、脚本、背景全保留；中文字形走内嵌三家族兜底（正文黑体、serif 栈中文落宋体、显式 `'LXGW WenKai'` 得楷体），页面自己声明的 webfont 仍然优先。`--width` = 布局视口，页面显式更窄的 `body` 宽优先
-- 只出 PNG：显式 `-f svg` 仍写 PNG 并提示 `... renders to PNG only`
+- 格式：`.html` 默认写 PNG；`-f pdf` 只写 PDF（非 `.html` 报 `--format pdf applies to .html documents only`）；`-f both` 写 PNG + PDF；显式 `-f svg` 仍写 PNG 并提示 `... renders to PNG only`
+- **PDF 走 Chromium 打印管线**：`@page` / `@media print` 生效，`printBackground` 打开；A4 12mm 页边距，`--preset slide|square` 改纸张尺寸；`-o` 可给精确 `.pdf` 文件名
+- **预览工作台 `mmdx preview`**：给人类用的本地工作台（127.0.0.1 + token，沙箱 iframe）。用户改字 / 划词批注 / 元素批注后点「复制反馈」，得到的 Markdown 里带引文定位与文字 before/after——**下一轮按反馈改 HTML 源文件**；用户点「保存 HTML」会直接写回源文件。状态文件在输入旁的 `.mmdx/<file>.review.json`，不要手动编辑；`--no-open` 适合从 agent 侧启动后把 URL 交给用户
 - **figure lint 自动跑**：导出时检查每个 figure，结果进 `--json.warnings`，按坐标改源码修到清零
 - **editorial 封面 / 方案插图**：读 [skill/editorial](../skill/editorial/README.md)（diagram-design 规格，MIT），按其总则 + 对应 `references/type-*.md` 写自包含 HTML 再导出
 - **解释页 / 评审页 / recap / 幻灯片页**：复制 [skill/explain](../skill/explain/README.md) 的 `kit/starter-<register>.html`（instrument / blueprint / paper / editorial，已内联 kit 与拉丁字体）→ 编辑 `<main>` → 同一条导出命令；页内 mermaid 用 `mmdx - -f svg` 预渲后原样内联（不要给内联 svg 加第二个 `style`，重复属性会丢掉 `--pele-*` 主题变量）。starter 由 `bun run scripts/explain-starter.ts` 生成，脚本用 `import.meta.dir`，需 bun；只在重新生成 starter 时才跑
@@ -174,7 +179,8 @@ stdout 单份 JSON：`theme/engine/format/background/preset?/brand?/caption?/blo
 | `config "…" is not supported by the pele engine` | `--config` 白名单外 | 颜色用 `--theme-js`，字号/间距用 `fontSize` / `flowchart.*` |
 | exit 2 | 参数用法错误 | `mmdx --help` 对照 |
 | SVG 在 Office 颜色丢失 | 用了 `--svg-themeable` | 去掉该 flag，或改 `-f png` |
-| `.html` 输入 `-f svg` 提示 `renders to PNG only` | 正常降级 | 整页截图只有 PNG；矢量需求走 mermaid 图型 |
+| `.html` 输入 `-f svg` 提示 `renders to PNG only` | 正常降级 | HTML 整页截图只出 PNG；矢量走 mermaid 图型，或改 `-f pdf` / `-f both` |
+| `--format pdf applies to .html documents only` | `-f pdf` 用在非 HTML 输入 | 只有 `.html` / `.htm` 导 PDF；图型用 png / svg |
 | `.html` 输入的 `figure-*` / `svg-aria-label` 告警 | 手绘 figure 几何或结构 | 按消息里的图号与坐标改源码，修到 `--json.warnings` 清零 |
 
 总原则：**exit 2 = 参数错；exit 1 = 图写错或超限；报错先查表，别盲目重装环境**。

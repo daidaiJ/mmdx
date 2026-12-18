@@ -11,8 +11,8 @@ Office diagram CLI. Renders fenced blocks to PNGs you can paste into PPT / Word 
 | Tier | Scene | Path | Output | Cost |
 | --- | --- | --- | --- | --- |
 | **Fast** (default) | Process / approval / light data / layout blocks — weekly pastes, projection, high-frequency acceptance | Fences (mermaid types + extension blocks) per [diagram picking](#diagram-picking) | PNG @2x; vector SVG for mermaid types | ~0.3–1.5k tokens, seconds |
-| **Polished** (rare) | Covers / proposal art — editorial feel, one-off | Hand-drawn HTML ([vendored diagram-design specs](../skill/editorial/README.md)) → [HTML export](#html-export) | PNG @3x | ~10–20k tokens, minutes |
-| **Narrative** (rare) | Multi-figure explainers / diff·plan review pages / recaps / slide decks | HTML assembled from an explain starter ([vendored visual-explainer specs](../skill/explain/README.md)) → the same export command | PNG @3x | minutes |
+| **Polished** (rare) | Covers / proposal art — editorial feel, one-off | Hand-drawn HTML ([vendored diagram-design specs](../skill/editorial/README.md)) → [HTML export](#html-export) | PNG @3x, optionally PDF | ~10–20k tokens, minutes |
+| **Narrative** (rare) | Multi-figure explainers / diff·plan review pages / recaps / slide decks | HTML assembled from an explain starter ([vendored visual-explainer specs](../skill/explain/README.md)) → the same export command | PNG @3x / PDF / `mmdx preview` annotations | minutes |
 
 Every tier exports through mmdx — one rasterization, supersampled, embedded CJK type — so sharpness is a construction guarantee. For more fidelity add `--scale 3`; never upscale an exported PNG.
 
@@ -78,7 +78,7 @@ mmdx card --in note.md -t openai --tone neutral --width 600 -o card.png
 mmdx doc.md --title "Architecture" --author "Zhang San" --copyright "© 2026 Acme" --meta project=payments
 ```
 
-Chat/slides: `-f png` or `--preset slide|a4|square|column` (preset defaults to png unless `-f` is explicit). **Projection / PPT / all-hands / big screen** must use `--preset slide` (18px type + heavier strokes) plus `--title`. Do not hand-tune contrast with `--css`; do not project a dark page in a meeting room. Chat / narrow column: `--preset column` (800px@2, 18px type, 200px label wrap) with `flowchart TD` — do not raise `--width` (smaller type after scaling). Feishu cards: `square`. Word: `a4`. `both` is for developers embedding Markdown. Explicit `--width`/`--scale`/`-f` override the preset. Brand: `--brand #2563EB` (accent only; skip washed-out light blues on a projector). `column-landscape` / `column-shrink` in `--json.warnings` → switch to `flowchart TD` or split.
+Chat/slides: `-f png` or `--preset slide|a4|square|column` (preset defaults to png unless `-f` is explicit). **Projection / PPT / all-hands / big screen** must use `--preset slide` (18px type + heavier strokes) plus `--title`. Do not hand-tune contrast with `--css`; do not project a dark page in a meeting room. Chat / narrow column: `--preset column` (800px@2, 18px type, 200px label wrap) with `flowchart TD` — do not raise `--width` (smaller type after scaling). Feishu cards: `square`. Word: `a4`. `both` is for developers embedding Markdown, or `.html` input that needs PNG + PDF together. Explicit `--width`/`--scale`/`-f` override the preset. Brand: `--brand #2563EB` (accent only; skip washed-out light blues on a projector). `column-landscape` / `column-shrink` in `--json.warnings` → switch to `flowchart TD` or split.
 
 Pele is the only engine — there is no `--engine` / `--layout` switch; syntax Pele cannot parse fails with `Parsing error` (exit 1), so rewrite it into an equivalent diagram type. `-f svg` bakes colors by default; `--svg-themeable` keeps CSS variables.
 
@@ -88,15 +88,20 @@ Every PNG / SVG carries image metadata by default (time, title, theme, `mmdx <ve
 
 ## HTML export
 
-Trigger: the user hands you / asks for an HTML file to "export / screenshot / turn into PNG", or wants an editorial cover or a narrative explainer.
+Trigger: the user hands you / asks for an HTML file to "export / screenshot / turn into PNG / turn into PDF / preview and annotate", or wants an editorial cover or a narrative explainer.
 
 ```bash
 mmdx page.html -o out/page.png --scale 3    # 3x for print / large screens; 2 is enough for PPT
 mmdx page.html --background transparent     # transparent only when passed
+mmdx report.html -f pdf                     # HTML to PDF (A4 by default; preset slide 16:9, square)
+mmdx report.html -f both                    # PNG + PDF
+mmdx preview report.html --no-open          # local preview: edit / annotate / copy feedback / save HTML / export PDF
 ```
 
 - Only standalone `.html` / `.htm` files; a ` ```html ` fence inside `.md` does **nothing**. Page styles, scripts, and background are kept; Chinese is filled by the three bundled families (sans body text, serif-stack Chinese to the serif face, explicit `'LXGW WenKai'` for kai), while CJK webfonts the page declares itself still win. `--width` is the layout viewport; an explicit narrower `body` width wins
-- PNG only: an explicit `-f svg` still writes PNG and prints `... renders to PNG only`
+- Formats: `.html` writes PNG by default; `-f pdf` writes PDF only (non-`.html` fails with `--format pdf applies to .html documents only`); `-f both` writes PNG + PDF; an explicit `-f svg` still writes PNG and prints `... renders to PNG only`
+- **PDF uses Chromium's print pipeline**: `@page` / `@media print` rules apply and `printBackground` is on; A4 with 12mm margins, `--preset slide|square` changes the paper size; `-o` may name an exact `.pdf` file
+- **Preview workspace `mmdx preview`**: a local workbench for humans (127.0.0.1 + token, sandboxed iframe). After the user edits text / annotates a quote or element and clicks "复制反馈", the resulting Markdown carries quote anchors and before/after text — **apply it to the HTML source in the next turn**; "保存 HTML" writes the edited DOM straight back to the source. State lives in `.mmdx/<file>.review.json` next to the input; do not hand-edit it. `--no-open` suits starting it from the agent side and handing the URL to the user
 - **Figure lint runs automatically** on export; findings land in `--json.warnings` — fix the source by coordinates until zero
 - **Editorial cover / proposal art**: read [skill/editorial](../skill/editorial/README.md) (diagram-design specs, MIT), hand-draw a self-contained HTML per its general rules + the matching `references/type-*.md`, then export
 - **Explainer / review page / recap / slide deck**: copy a [skill/explain](../skill/explain/README.md) `kit/starter-<register>.html` (instrument / blueprint / paper / editorial; kit and Latin fonts already inlined) → edit `<main>` → the same export command. Pre-render in-page mermaid with `mmdx - -f svg` and inline it as-is (never add a second `style` attribute to that svg — HTML drops the duplicate and the `--pele-*` theme vars with it). Starters are generated by `bun run scripts/explain-starter.ts`, which uses `import.meta.dir` and needs bun; run it only to regenerate starters
@@ -174,7 +179,8 @@ One JSON on stdout: `theme/engine/format/background/preset?/brand?/caption?/bloc
 | `config "…" is not supported by the pele engine` | Key outside the whitelist | Colors via `--theme-js`; size/spacing via `fontSize` / `flowchart.*` |
 | exit 2 | Usage error | Compare against `mmdx --help` |
 | SVG loses color in Office | `--svg-themeable` used | Drop the flag, or use `-f png` |
-| `.html` input with `-f svg` prints `renders to PNG only` | Normal degradation | Whole-page shots are PNG only; use mermaid SVG for vectors |
+| `.html` input with `-f svg` prints `renders to PNG only` | Normal degradation | Whole-page shots produce PNG; use mermaid SVG for vectors, or switch to `-f pdf` / `-f both` |
+| `--format pdf applies to .html documents only` | `-f pdf` used on non-HTML input | Only `.html` / `.htm` export PDF; diagrams use png / svg |
 | `figure-*` / `svg-aria-label` warnings on `.html` input | Hand-drawn figure geometry or structure | Fix the source by figure number and coordinates until `--json.warnings` is empty |
 
 Rule of thumb: **exit 2 = wrong flags; exit 1 = wrong diagram or over limit; look the error up before reinstalling anything**.

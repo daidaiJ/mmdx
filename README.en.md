@@ -19,6 +19,7 @@
 | 🎭 Style gallery | [docs/GALLERY.en.md](docs/GALLERY.en.md) | One case across eight themes: flowchart / KPI / cards / table |
 | 🏗 Professional diagrams | [docs/ARCHITECTURE.en.md](docs/ARCHITECTURE.en.md) | `architecture-beta` / C4 / K8s cluster & service path / ChatGPT-style technical explainer syntax, palettes, limits and examples |
 | 🧪 Quality gates | [docs/QUALITY.en.md](docs/QUALITY.en.md) | Pixel-lint coverage, known blind spots, pre-release license checklist |
+| 📄 HTML preview & PDF export | [docs/research-html-pdf-preview.md](docs/research-html-pdf-preview.md) | Research plus landing record: Gemini / Codex baseline, preview workspace (edit text / annotate / feedback / write-back / export PDF), why EPUB waits |
 | 🖋 Hand-drawn editorial specs | [skill/editorial/](skill/editorial/README.md) | Vendored diagram-design specs (MIT): hand-draw covers / proposal art per its specs and export with `mmdx file.html --scale 3` |
 | 📃 Narrative explainer specs | [skill/explain/](skill/explain/README.md) | Vendored spec-only adaptation of visual-explainer (MIT): explainers / review pages / recaps / slide decks assembled from a starter, exported with the same command |
 | 📚 Skill reference cards | [skill/references/](skill/references/) | Fence syntax, diagram examples, themes & Pele config, troubleshooting — read on demand |
@@ -36,7 +37,8 @@ Every doc is Chinese-first with an English `.en.md` sibling of the same name.
 - **Palette PNG output**: `--png-colors auto` (default) quantizes to an indexed PNG under measured per-theme gates; `--png-quality fast|balanced|best` chooses the effort. Typical output is ~41% of RGBA with p99 edge ΔE ≤0.035; `off` keeps RGBA and `2..256` fixes the palette
 - **Image metadata**: every PNG / SVG carries creation time, title, theme, `mmdx <version>`, source and the project copyright; add `--author`, `--copyright`, repeatable `--meta key=value`, or disable with `--no-meta`. PNG gets `tEXt` / `iTXt` after quantization, SVG gets RDF/Dublin Core after svgo; info cards and editor exports share the path
 - **Office delivery**: `--preset slide|a4|square|column`, title/source/unit chrome, `--brand` accent; agent-friendly `--json` (including `warnings`)
-- **Whole-page HTML shots**: `mmdx page.html` screenshots the page as-is to PNG (fullPage, PNG only) — system Edge, no Playwright, the page keeps its own styles/scripts/background; pairs with the vendored [diagram-design](skill/editorial/README.md) specs for hand-drawn editorial images
+- **Whole-page HTML shots & PDF**: `mmdx page.html` screenshots the page as-is to PNG (fullPage) or exports PDF (`-f pdf` / `-f both`, Chromium print CSS and `@page` pagination) — system Edge, no Playwright, the page keeps its own styles/scripts/background; pairs with the vendored [diagram-design](skill/editorial/README.md) specs for hand-drawn editorial images
+- **HTML preview workspace**: `mmdx preview page.html` serves a sandboxed iframe preview on localhost — double-click or toggle edit mode to change text, select text or pick an element to annotate, the sidebar collects annotations and edits, one click copies a structured Markdown feedback prompt for the next AI turn, and it writes the edited HTML back or exports PDF on the spot; state lives in `.mmdx/<file>.review.json` next to the input
 - **Figure lint**: exporting a `.html` input inspects every figure — overflow (`figure-overflow`), text on shape/text (`figure-text-overlap`), adhesion (`figure-text-adhesion`), effective font size <11px (`figure-small-text`), missing caption (`figure-uncaptioned`), missing `aria-label` (`svg-aria-label`); messages carry coordinates and land in `--json.warnings`
 - **explain narrative tier**: `skill/explain/` ships four register starters (instrument / blueprint / paper / editorial) with the kit design system and Latin fonts already inlined — copy one, edit the body, `mmdx name.html --scale 3`
 
@@ -87,6 +89,8 @@ mmdx diagram.mmd -o out/arch.svg            # exact name; sibling .png written a
 mmdx page.html -o out/page.png --scale 2    # whole-page HTML screenshot (Playwright-free)
 mmdx diagram.mmd -f png --png-colors off    # keep RGBA (default auto quantizes per theme, ~1/3 size)
 mmdx doc.md -f png --png-quality best       # quality first (slower, slightly larger)
+mmdx report.html -f pdf                     # HTML to PDF (Chromium print pagination)
+mmdx preview report.html                    # local preview: edit / annotate / copy feedback / write back / export PDF
 mmdx report.md --index 2 --title "Architecture" --title-pos bottom
 mmdx doc.md -t tech --background transparent -f png --json
 mmdx doc.md --title "Architecture" --author "Zhang San" --copyright "© 2026 Acme"
@@ -104,7 +108,7 @@ mmdx doc.md --no-meta
 
 `--meta key=value` is repeatable and `--no-meta` disables the set; `mmdx card` and `mmdx edit` exports share the same fields. See the [HUMAN_GUIDE image metadata section](docs/HUMAN_GUIDE.en.md#image-metadata) for the full field table and reading commands.
 
-Fence languages: `mermaid` (diagrams) plus `table` / `list` / `card` / `chart` / `kpi` / `compare` / `vs` / `funnel` / `task` / `progress` / `gauge` / `heatmap` / `swimlane` (extension blocks, PNG only). For slides: `mmdx doc.md --preset slide --title "…" --source "…"`. For chat / a narrow column: `--preset column`. Standalone `.html` files are screenshotted whole (own styles and background kept, bundled CJK font fills the fallback chain) — see [HUMAN_GUIDE](docs/HUMAN_GUIDE.en.md#whole-page-html-screenshots).
+Fence languages: `mermaid` (diagrams) plus `table` / `list` / `card` / `chart` / `kpi` / `compare` / `vs` / `funnel` / `task` / `progress` / `gauge` / `heatmap` / `swimlane` (extension blocks, PNG only). For slides: `mmdx doc.md --preset slide --title "…" --source "…"`. For chat / a narrow column: `--preset column`. Standalone `.html` files can be screenshotted whole, exported to PDF, or opened in the local preview workspace (own styles and background kept, bundled CJK fonts fill the fallback chain) — see [HUMAN_GUIDE](docs/HUMAN_GUIDE.en.md#whole-page-html-screenshots-pdf-and-preview).
 
 **Card wall** — a ```card fence, one card per line: `emoji | title | description` (emoji and description optional):
 

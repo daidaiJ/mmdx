@@ -4,6 +4,28 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.5.0] - 2026-12-18
+
+### HTML 导出（新增）
+
+- `.html` / `.htm` 输入新增 **PDF 导出**：`-f pdf`（只出 PDF）与 `-f both`（PNG + PDF），复用同一 Chromium 的打印管线（`printBackground: true`、`preferCSSPageSize: true`），页内 `@page` 与 `@media print` 生效。纸张预设：默认 A4（`a4` 与 `column` 都按 A4、12mm 页边距），`slide` 16.667×9.375in，`square` 11.25×11.25in；输出默认与输入同目录同名 `.pdf`，`-o` 可给精确 `.pdf` 文件名
+- `-f pdf` 仅支持 `.html` 输入，其他输入报 `--format pdf applies to .html documents only`（exit 2）；`.html` 显式 `-f both` 写 PNG + PDF，`.html` 的 `-f svg` 仍降级为 PNG 并提示
+- 新增 **本地预览工作台** `mmdx preview <file.html>`：Bun 临时服务绑定 `127.0.0.1`（随机端口 + 每次运行一次性 token），文档在 opaque-origin 沙箱 iframe（`sandbox="allow-scripts allow-forms allow-popups"`，无 `allow-same-origin`）里原样渲染，宿主与文档只通过带 token 校验的 `postMessage` 桥接通信；静态文件限制在输入目录内，PDF 渲染走临时随机路径
+  - **文字编辑**：双击正文段落，或切换「编辑文字」后点选；只改文本叶子节点（`contenteditable="plaintext-only"`），失焦 / `Esc` 提交并记入「文字修改」列表
+  - **批注**：划选文字 → 浮动「＋ 批注」（记录精确引文 + 前后文锚点 + 偏移）；切换「元素批注」点页面元素（记录选择器 / 标签 / 片段 / 页面相对矩形）；右侧列表可写评论、标 resolved，刷新后按锚点重找并保留
+  - **反馈**：「复制反馈」复制结构化 Markdown（只含 open 批注 + 全部手动文字修改 before/after），直接贴给下一轮 AI；同时持久化到输入旁的 `.mmdx/<file>.review.json`
+  - **回写与导出**：「保存 HTML」（`Ctrl+S`）把编辑后的 DOM 写回源文件，并剥离编辑器注入的属性与桥接脚本；「导出 PDF」按 `--preset` 走 Chromium 打印管线输出到输入旁
+  - 选项：`--port <n>`、`--no-open`、`--preset a4|slide|square`（`a4` 默认，`column` 也按 A4）、`--browser <path>`、`-q` / `-h` / `-v`
+- 调研与取舍见 [docs/research-html-pdf-preview.md](docs/research-html-pdf-preview.md)：对标 Gemini / Codex 的电子文档式 HTML 渲染，评估了 Tiptap / BlockNote / Plate、Paged.js、Shiki、KaTeX、Playwright、`@react-pdf/renderer`、`epub-gen-memory` 等组合；本版采 CLI 优先路线（不改写 HTML 结构、零新增运行时依赖），EPUB 暂缓
+
+### 测试
+
+- `tests/run.ts` 扩到 **242/242**：新增 `PDF export + preview workspace` 段覆盖 HTML PDF 单双格式、精确 `.pdf` 输出、preset 纸张映射、预览服务路由与 token 校验、批注 / 编辑 sidecar 契约、反馈 Markdown、保存 HTML 剥离注入、路径越界防护
+
+### 文档
+
+- README / README.en、HUMAN_GUIDE / .en（`.html` 输入表、`-f` 参数、HTML 章节扩为「整页截图与预览」、排障表）、AGENT_GUIDE / .en（HTML 导出章节补 PDF 与预览反馈闭环）、`skill/references/troubleshooting.md`、`docs/EXTENSIONS(.en).md` 同步
+
 ## [2.4.0] - 2026-11-28
 
 ### 引擎（Pele 1.13.0）
@@ -270,6 +292,7 @@
 
 - `mmdx-windows-x64.exe` — windows x64 单文件（免 Node，需系统 Edge/Chrome）
 
+[2.5.0]: https://github.com/daidaiJ/mmdx/releases/tag/v2.5.0
 [2.3.0]: https://github.com/daidaiJ/mmdx/releases/tag/v2.3.0
 [2.2.0]: https://github.com/daidaiJ/mmdx/releases/tag/v2.2.0
 [2.1.0]: https://github.com/daidaiJ/mmdx/releases/tag/v2.1.0

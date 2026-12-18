@@ -3,7 +3,7 @@
 // a Mermaid fallback never parses Pele.
 
 import fs from 'node:fs';
-import puppeteer, { type Browser, type Page } from 'puppeteer-core';
+import puppeteer, { type Browser, type Page, type PDFOptions } from 'puppeteer-core';
 import { screenshotGate } from './capture.ts';
 import type { Assets } from './embed.ts';
 import { BASE_FAMILY, DOC_FAMILIES, MONO_FAMILY, faceCss } from './fonts.ts';
@@ -43,6 +43,35 @@ const PAGE_HTML =
   'svg{display:block;}' +
   '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}' +
   '</style></head><body></body></html>';
+
+// Print-only baseline; never overrides the document's own @page / @media print
+// rules, just keeps colours and avoids tearing figures, rows and headings.
+const PRINT_BASE_CSS =
+  '@media print{' +
+  'html{-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+  'img,svg,figure,tr,blockquote{break-inside:avoid}' +
+  'h1,h2,h3,h4,h5,h6{break-after:avoid}' +
+  '}';
+
+function injectBaseHref(html: string, baseUrl: string): string {
+  if (/<base\b/i.test(html)) return html;
+  const tag = `<base href="${baseUrl.replace(/"/g, '&quot;')}">`;
+  if (/<head\b[^>]*>/i.test(html)) return html.replace(/<head\b[^>]*>/i, (m) => `${m}${tag}`);
+  if (/<html\b[^>]*>/i.test(html)) return html.replace(/<html\b[^>]*>/i, (m) => `${m}<head>${tag}</head>`);
+  return `<!doctype html><html><head>${tag}</head><body>${html}</body></html>`;
+}
+
+function pdfPaper(preset?: string | null): Partial<PDFOptions> {
+  switch (preset) {
+    case 'slide':
+      // Same 16:9 canvas as the slide preset (1600x900 CSS px at 96dpi).
+      return { width: '16.667in', height: '9.375in', margin: { top: 0, right: 0, bottom: 0, left: 0 } };
+    case 'square':
+      return { width: '11.25in', height: '11.25in', margin: { top: 0, right: 0, bottom: 0, left: 0 } };
+    default:
+      return { format: 'A4', margin: { top: '12mm', right: '12mm', bottom: '12mm', left: '12mm' } };
+  }
+}
 
 export function detectBrowser(): string | null {
   const candidates =
@@ -536,6 +565,54 @@ export class Renderer {
       })) as Buffer;
       return this.quantizePng(png, background ?? '#ffffff', 'document');
     })));
+  }
+
+  /**
+   * Export an authored HTML document to PDF. Unlike the PNG path there is no
+   * shrink-to-fit screenshot: Chromium paginates using print CSS and `@page`
+   * rules, so the result matches what the same document prints in the browser.
+   * `preset` maps the existing canvas presets onto paper sizes (slide = 16in
+   * wide 16:9, square = 11.25in, everything else = A4).
+   */
+  async renderDocumentPdf(
+    html: string,
+    opts: { preset?: string | null; background?: string | null; baseUrl?: string | null; url?: string | null; label?: string } = {},
+  ): Promise<Buffer> {
+    return this.run((page) => this.mark('doc-pdf', () => screenshotGate(async () => {
+      await page.setViewport({
+        width: this.opts.width,
+        height: Math.max(800, Math.round(this.opts.width * 0.75)),
+        deviceScaleFactor: 1,
+      });
+      if (opts.url) {
+        await page.goto(opts.url, { waitUntil: 'load' });
+      } else {
+        const source = opts.baseUrl ? injectBaseHref(html, opts.baseUrl) : html;
+        await page.setContent(source);
+      }
+      await page.addStyleTag({ content: this.docFontCss() + this.cjkFallbackCss() + PRINT_BASE_CSS });
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        await Promise.all(
+          Array.from(document.images)
+            .filter((i) => !i.complete)
+            .map((i) => new Promise<void>((r) => { i.onload = () => r(); i.onerror = () => r(); })),
+        );
+      });
+      this.docLintWarnings = await this.figureLint(page);
+      if (opts.background) {
+        await page.evaluate((bg) => {
+          document.body.style.background = bg === 'transparent' ? 'transparent' : bg;
+        }, opts.background);
+      }
+      const paper = pdfPaper(opts.preset);
+      const pdf = (await page.pdf({
+        ...paper,
+        printBackground: true,
+        preferCSSPageSize: true,
+      })) as Uint8Array;
+      return Buffer.from(pdf);
+    }), opts.label ?? 'doc'));
   }
 
   /**

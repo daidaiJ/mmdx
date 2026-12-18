@@ -20,7 +20,10 @@
 | exit 2 | 参数用法错误 | `mmdx --help` |
 | `unknown theme "xxx"` | 用了已移除的预设名（`openai-dark` / `sketch` / `mocha` / `vercel` / `notion` … 共 11 套） | 换成 `tech` / `openai` / `excalidraw`；旧主题没有等价物，按 [themes-engines.md](themes-engines.md) 选最近的 |
 | `unknown option --engine` / `--layout` | 1.x 遗留参数，随第二引擎一起移除 | 去掉参数；间距用 `--config` 的 `flowchart.nodeSpacing` / `rankSpacing` |
-| HTML 输入 `-f svg` 提示 `renders to PNG only` | 正常降级 | HTML 整页截图只有 PNG；要矢量就把图改成围栏图型（mermaid 语法）再出 SVG |
+| HTML 输入 `-f svg` 提示 `renders to PNG only` | 正常降级 | HTML 整页截图只出 PNG；要矢量就把图改成围栏图型（mermaid 语法）再出 SVG，或改 `-f pdf` / `-f both` |
+| `--format pdf applies to .html documents only` | `-f pdf` 用在非 HTML 输入 | 只有 `.html` / `.htm` 能导 PDF；图型用 png / svg |
+| `mmdx preview` 打不开 / 端口冲突 | `--port` 被占 | 不传 `--port` 用随机端口；预览只服务 `127.0.0.1` |
+| 预览里批注 / 改字没出现在反馈 | 批注已 resolved 或编辑未失焦提交 | 反馈只带 open 批注 + 已提交的文字修改 |
 
 ## `--json.warnings` 处置
 

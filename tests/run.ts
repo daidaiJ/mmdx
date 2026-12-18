@@ -8,7 +8,7 @@
 //  3. profile probes — Renderer.profile budgets catch page-reset / init
 //     hotspots (e.g. re-injecting mermaid after every HTML block)
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1157,6 +1157,23 @@ function runCli(args: string[], opts?: { stdin?: string }): { code: number; stdo
   return { code: r.status ?? -1, stdout: r.stdout || '', stderr: r.stderr || '' };
 }
 
+function cliArgv(args: string[]): string[] {
+  return process.versions.bun !== undefined
+    ? ['run', CLI, ...args]
+    : ['--experimental-transform-types', '--no-warnings', CLI, ...args];
+}
+
+function pdfMeta(buf: Buffer): { pages: number; boxes: number[][]; images: number } {
+  const latin = buf.toString('latin1');
+  const boxes = [...latin.matchAll(/\/MediaBox\s*\[([^\]]+)\]/g)]
+    .map((m) => m[1].trim().split(/\s+/).map(Number));
+  return {
+    pages: (latin.match(/\/Type\s*\/Page\b/g) || []).length,
+    boxes,
+    images: (latin.match(/\/Subtype\s*\/Image\b/g) || []).length,
+  };
+}
+
 {
   const help = runCli(['-h']);
   record('cli/help-preset-index', help.code === 0 && help.stdout.includes('--preset') && help.stdout.includes('column') && help.stdout.includes('--index') && help.stdout.includes('--brand') && help.stdout.includes('--subtitle') && help.stdout.includes('--png-colors') && help.stdout.includes('--png-quality') && help.stdout.includes('--meta') && help.stdout.includes('--no-meta'), `exit=${help.code}`);
@@ -1346,6 +1363,215 @@ function runCli(args: string[], opts?: { stdin?: string }): { code: number; stdo
   const tj = JSON.parse(t.stdout) as { files: string[] };
   record('cli/caption-table', t.code === 0 && tj.files.length === 1, `exit=${t.code}`);
   fs.rmSync(outDir, { recursive: true, force: true });
+}
+
+// ---------------------------------------------------------------------------
+// PDF export + preview workspace
+// ---------------------------------------------------------------------------
+
+{
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmdx-pdf-'));
+  const doc = path.join(outDir, 'report.html');
+  fs.writeFileSync(doc, '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>报告</title>' +
+    '<style>@page{size:A4;margin:14mm}body{margin:0;font-family:sans-serif;color:#1f2328}' +
+    'h1{font-size:28px}p{line-height:1.7}</style></head><body>' +
+    '<h1>季度回顾</h1><p id="lead">本季度收入同比增长 18%。</p>' +
+    '<div style="height:1500px">分页占位</div><p>第二页结束标记</p></body></html>');
+
+  const pdfPath = path.join(outDir, 'out.pdf');
+  const r = runCli([doc, '-f', 'pdf', '-o', pdfPath, '--json', '--quiet']);
+  const j = JSON.parse(r.stdout || '{}') as { format?: string; files?: string[]; rendered?: number };
+  const meta = fs.existsSync(pdfPath) ? pdfMeta(fs.readFileSync(pdfPath)) : null;
+  record('cli/html-pdf',
+    r.code === 0 && j.format === 'pdf' && j.rendered === 1 && j.files?.[0] === pdfPath &&
+    !!meta && meta.pages >= 2 &&
+    meta.boxes.length >= 2 && meta.boxes.every((b) => Math.abs(b[2] - 595) < 2 && Math.abs(b[3] - 842) < 2),
+    `exit=${r.code} pages=${meta?.pages} box=${meta?.boxes[0]?.join('x')} format=${j.format}`);
+
+  const slideDoc = path.join(outDir, 'slide.html');
+  fs.writeFileSync(slideDoc, '<!doctype html><html><head><meta charset="utf-8"><title>Slide</title></head><body>' +
+    '<h1>16:9 deck</h1><div style="height:900px"></div><p>slide end</p></body></html>');
+  const slidePdf = path.join(outDir, 'slide.pdf');
+  const rs = runCli([slideDoc, '--preset', 'slide', '-f', 'pdf', '-o', slidePdf, '--json', '--quiet']);
+  const slideMeta = fs.existsSync(slidePdf) ? pdfMeta(fs.readFileSync(slidePdf)) : null;
+  record('cli/html-pdf-slide',
+    rs.code === 0 && !!slideMeta && slideMeta.boxes.length > 0 &&
+    slideMeta.boxes.every((b) => Math.abs(b[2] - 1200) < 2 && Math.abs(b[3] - 675) < 2),
+    `exit=${rs.code} box=${slideMeta?.boxes[0]?.join('x')}`);
+
+  const bothDir = path.join(outDir, 'both');
+  const rb = runCli([doc, '-f', 'both', '-o', bothDir, '--json', '--quiet']);
+  const bj = JSON.parse(rb.stdout || '{}') as { files?: string[] };
+  const bothFiles = fs.existsSync(bothDir) ? fs.readdirSync(bothDir).sort() : [];
+  record('cli/html-both-png-pdf',
+    rb.code === 0 && bothFiles.join(',') === 'report.pdf,report.png' &&
+    (bj.files || []).length === 2 && !!bj.files?.every((f) => fs.existsSync(f)),
+    `exit=${rb.code} files=${bothFiles.join(',')}`);
+
+  const badFmt = runCli([path.join('tests', 'diagrams', 'flowchart.md'), '-f', 'pdf', '--quiet']);
+  record('cli/pdf-md-rejected',
+    badFmt.code === 2 && /applies to \.html documents only/.test(badFmt.stderr),
+    `exit=${badFmt.code} msg=${badFmt.stderr.trim().slice(0, 60)}`);
+
+  // Relative stylesheet + image must resolve from the source directory in PDF.
+  const relDir = path.join(outDir, 'rel');
+  fs.mkdirSync(relDir, { recursive: true });
+  fs.writeFileSync(path.join(relDir, 'style.css'), 'body{margin:0;padding:24px}img{display:block}');
+  fs.writeFileSync(path.join(relDir, 'pixel.png'),
+    Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAFElEQVR4nGP8z8Dwn4GBgYGJAQoAHgQCAZ3X2sAAAAAASUVORK5CYII=', 'base64'));
+  const relDoc = path.join(relDir, 'doc.html');
+  fs.writeFileSync(relDoc, '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="style.css"></head>' +
+    '<body><h1>Relative</h1><img src="pixel.png" width="48" height="48" alt="p"><div style="height:1400px"></div><p>end</p></body></html>');
+  const relPdf = path.join(relDir, 'doc.pdf');
+  const rr = runCli([relDoc, '-f', 'pdf', '-o', relPdf, '--quiet']);
+  const relMeta = fs.existsSync(relPdf) ? pdfMeta(fs.readFileSync(relPdf)) : null;
+  record('cli/html-pdf-relative-assets',
+    rr.code === 0 && !!relMeta && relMeta.pages >= 2 && relMeta.images >= 1,
+    `exit=${rr.code} pages=${relMeta?.pages} images=${relMeta?.images}`);
+
+  fs.rmSync(outDir, { recursive: true, force: true });
+}
+
+{
+  const badArgs = runCli(['preview', path.join('tests', 'diagrams', 'flowchart.md')]);
+  record('preview/rejects-non-html', badArgs.code === 2 && /\.html/.test(badArgs.stderr), `exit=${badArgs.code}`);
+  const help = runCli(['preview', '-h']);
+  record('preview/help',
+    help.code === 0 && help.stdout.includes('mmdx preview') && help.stdout.includes('导出 PDF') && help.stdout.includes('--no-open'),
+    `exit=${help.code}`);
+
+  const hostJs = fs.readFileSync(path.join(ROOT, 'src', 'preview-host.js'), 'utf8');
+  const bridgeJs = fs.readFileSync(path.join(ROOT, 'src', 'preview-bridge.js'), 'utf8');
+  let syntaxOk = true;
+  let syntaxErr = '';
+  try {
+    new Function(hostJs);
+    new Function(bridgeJs);
+  } catch (e) {
+    syntaxOk = false;
+    syntaxErr = (e as Error).message;
+  }
+  record('preview/client-syntax',
+    syntaxOk && hostJs.includes('mmdx: 1') && bridgeJs.includes('postMessage') &&
+    bridgeJs.includes('mmdx-highlights') && bridgeJs.includes('contenteditable'),
+    syntaxOk ? `host=${hostJs.length}B bridge=${bridgeJs.length}B` : syntaxErr);
+}
+
+{
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmdx-preview-'));
+  const src = path.join(outDir, 'report.html');
+  fs.writeFileSync(src, '<!doctype html><html><head><meta charset="utf-8"><title>预览文档</title>' +
+    '<link rel="stylesheet" href="style.css"></head><body><h1>预览文档</h1>' +
+    '<p id="summary">原始文字</p><div style="height:1400px"></div><p>第二页</p></body></html>');
+  fs.writeFileSync(path.join(outDir, 'style.css'), 'body{margin:0;padding:20px;font-family:sans-serif}');
+  fs.writeFileSync(path.join(outDir, 'pixel.png'),
+    Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAFElEQVR4nGP8z8Dwn4GBgYGJAQoAHgQCAZ3X2sAAAAAASUVORK5CYII=', 'base64'));
+
+  const child = spawn(process.execPath, cliArgv(['preview', src, '--no-open', '--port', '0', '--quiet']), {
+    cwd: ROOT,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  const previewUrl = await new Promise<string | null>((resolve) => {
+    const timer = setTimeout(() => resolve(null), 20_000);
+    child.stdout.on('data', (d) => {
+      stdout += String(d);
+      const m = /mmdx preview: (http:\/\/127\.0\.0\.1:\d+\/\?t=[a-f0-9]+)/.exec(stdout);
+      if (m) { clearTimeout(timer); resolve(m[1]); }
+    });
+    child.stderr.on('data', (d) => { stderr += String(d); });
+    child.on('exit', () => { clearTimeout(timer); resolve(null); });
+  });
+  const exited = new Promise<void>((resolve) => child.on('exit', () => resolve()));
+  try {
+    record('preview/spawn-url', !!previewUrl, previewUrl ? 'url ok' : `stderr=${stderr.trim().slice(0, 120)}`);
+    if (previewUrl) {
+      const u = new URL(previewUrl);
+      const token = u.searchParams.get('t') || '';
+      const origin = u.origin;
+
+      const shell = await fetch(previewUrl);
+      const shellText = await shell.text();
+      record('preview/host-shell',
+        shell.status === 200 && shellText.includes('mmdx preview') && shellText.includes('/doc/' + token + '/report.html') &&
+        shellText.includes('__MMDX__') && shellText.includes('sandbox="allow-scripts'),
+        `status=${shell.status} bytes=${shellText.length}`);
+
+      const forbidden = await fetch(origin + '/');
+      const docWrong = await fetch(origin + '/doc/deadbeef/report.html');
+      const apiWrong = await fetch(origin + '/api/state?t=deadbeef');
+      const doc = await fetch(origin + '/doc/' + token + '/report.html');
+      const docText = await doc.text();
+      record('preview/doc-injection-and-auth',
+        forbidden.status === 403 && docWrong.status === 404 && apiWrong.status === 403 &&
+        doc.status === 200 && docText.includes('data-mmdx-bridge') && docText.includes('data-mmdx-injected') &&
+        docText.includes('/bridge.js?t=' + token) && docText.includes('<base href="/doc/' + token + '/"'),
+        `forbid=${forbidden.status} docWrong=${docWrong.status} apiWrong=${apiWrong.status} doc=${doc.status}`);
+
+      const initial = await (await fetch(origin + '/api/state?t=' + token)).json() as { annotations?: unknown[]; edits?: unknown[] };
+      record('preview/state-initial', Array.isArray(initial.annotations) && initial.annotations.length === 0 && Array.isArray(initial.edits), 'ok');
+
+      const feedbackBody = {
+        annotations: [
+          { id: 'a1', number: 1, kind: 'text', selector: '#summary', quote: { exact: '原始文字', prefix: '', suffix: '' }, comment: '补充同比口径', status: 'open', createdAt: new Date().toISOString() },
+          { id: 'a2', number: 2, kind: 'element', selector: 'h1', tag: 'h1', snippet: '预览文档', comment: '已解决的意见', status: 'resolved', createdAt: new Date().toISOString() },
+        ],
+        edits: [
+          { id: 'e1', selector: '#summary', beforeText: '原始文字', afterText: '修改后的文字', createdAt: new Date().toISOString() },
+        ],
+      };
+      const fbRes = await fetch(origin + '/api/feedback?t=' + token, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(feedbackBody) });
+      const md = await fbRes.text();
+      const reviewPath = path.join(outDir, '.mmdx', 'report.html.review.json');
+      const reviewDisk = fs.existsSync(reviewPath) ? JSON.parse(fs.readFileSync(reviewPath, 'utf8')) as { annotations: unknown[]; edits: unknown[] } : null;
+      record('preview/feedback-markdown',
+        fbRes.status === 200 && md.includes('# HTML 预览反馈') && md.includes('补充同比口径') &&
+        md.includes('> 原始文字') && !md.includes('已解决的意见') && md.includes('修改后的文字') &&
+        !!reviewDisk && reviewDisk.annotations.length === 2 && reviewDisk.edits.length === 1,
+        `status=${fbRes.status} bytes=${md.length} disk=${!!reviewDisk}`);
+
+      const saveBody = {
+        html: '<!doctype html><html><head><base data-mmdx-injected="1" href="/doc/x/"><link rel="stylesheet" href="style.css"></head>' +
+          '<body><h1>保存文档</h1><p>新文字</p><script src="/bridge.js?t=x" data-mmdx-bridge="1"></script></body></html>',
+        annotations: feedbackBody.annotations.slice(0, 1),
+        edits: feedbackBody.edits,
+      };
+      const saveRes = await fetch(origin + '/api/save-html?t=' + token, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(saveBody) });
+      const savedJson = await saveRes.json() as { ok?: boolean; file?: string };
+      const savedDisk = fs.readFileSync(src, 'utf8');
+      record('preview/save-html',
+        saveRes.status === 200 && savedJson.ok === true && savedJson.file === src &&
+        savedDisk.includes('新文字') && !savedDisk.includes('data-mmdx-bridge') &&
+        !savedDisk.includes('data-mmdx-injected') && !savedDisk.includes('bridge.js'),
+        `status=${saveRes.status} bridge=${savedDisk.includes('data-mmdx-bridge')}`);
+
+      const exportHtml = '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="style.css"></head>' +
+        '<body><h1>导出文档</h1><p>编辑后的文字</p><img src="pixel.png" width="48" height="48" alt="p">' +
+        '<div style="height:1400px"></div><p>第二页</p></body></html>';
+      const expRes = await fetch(origin + '/api/export-pdf?t=' + token, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ html: exportHtml, annotations: [], edits: [] }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      const expJson = await expRes.json() as { ok?: boolean; file?: string; url?: string; error?: string };
+      const expFile = expJson.file || '';
+      const expMeta = expFile && fs.existsSync(expFile) ? pdfMeta(fs.readFileSync(expFile)) : null;
+      const pdfLink = expJson.url ? await fetch(origin + expJson.url) : null;
+      record('preview/export-pdf',
+        expRes.status === 200 && expJson.ok === true && !!expMeta && expMeta.pages >= 2 && expMeta.images >= 1 &&
+        pdfLink?.status === 200 && (pdfLink.headers.get('content-type') || '').includes('pdf'),
+        `status=${expRes.status} pages=${expMeta?.pages} images=${expMeta?.images} err=${expJson.error || ''}`);
+    }
+  } catch (e) {
+    record('preview/integration-error', false, (e as Error).message);
+  } finally {
+    try { child.kill('SIGTERM'); } catch { /* ignore */ }
+    await Promise.race([exited, new Promise<void>((r) => setTimeout(r, 4000))]);
+    try { if (child.exitCode === null) child.kill('SIGKILL'); } catch { /* ignore */ }
+    try { fs.rmSync(outDir, { recursive: true, force: true }); } catch { /* best effort */ }
+  }
 }
 
 {

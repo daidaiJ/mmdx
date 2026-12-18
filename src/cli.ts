@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   blockPage, captionPresent, htmlKindToInner, HTML_KINDS,
   mergeCaption, type Caption, type PageOpts,
@@ -28,7 +29,7 @@ import {
 import { isToneName, type ToneName } from './tone.ts';
 import type { IconPack } from './engine/types.ts';
 
-let VERSION = '2.4.0';
+let VERSION = '2.5.0';
 
 type Optimize = (svg: string, opts: unknown) => { data: string };
 let svgoOptimize: Optimize | null = null;
@@ -57,19 +58,22 @@ Input:
             table/list/card/chart/kpi/compare/funnel/task/progress/swimlane/gauge/vs/heatmap
             extension blocks as styled PNG
   file.mmd  a single mermaid diagram
-  file.html a standalone HTML page screenshotted as-is (fullPage, PNG only);
-            keeps its own styles/scripts/background, --width is the layout
-            viewport (an explicit body width wins). The bundled CJK font is
-            registered as 'Noto Sans SC' and fills CJK glyphs through the
-            sans-serif/serif fallbacks, so Chinese stays offline-consistent;
-            declared webfonts still win
+  file.html a standalone HTML page: screenshot as-is (fullPage PNG), export to
+            PDF (-f pdf / -f both), or open the interactive preview (see
+            \`mmdx preview\`). Keeps its own styles/scripts/background, --width
+            is the layout viewport (an explicit body width wins). The bundled
+            CJK font is registered as 'Noto Sans SC' and fills CJK glyphs
+            through the sans-serif/serif fallbacks, so Chinese stays offline-
+            consistent; declared webfonts still win
   -         mermaid source from stdin (single diagram)
 
 Options:
-  -o, --out <path>        output directory, or exact .svg/.png file when the
-                          input renders exactly one diagram (default: next to input)
-  -f, --format <fmt>      svg | png | both                     (default: both;
-                          --preset defaults to png)
+  -o, --out <path>        output directory, or exact .svg/.png/.pdf file when
+                          the input renders exactly one diagram (default: next
+                          to input)
+  -f, --format <fmt>      svg | png | both | pdf  (default: both; --preset
+                          defaults to png). pdf is for .html documents; for
+                          .html, both = PNG + PDF and format is otherwise png
   -t, --theme <name>      tech (default) | openai | excalidraw | ios | acnh | epaper | zed | zed-light
   --tone <name>           paper | neutral | product — structural overrides for
                           block pages and info cards (radius/shadow/display type);
@@ -132,12 +136,16 @@ Examples:
   mmdx edit docs/arch.md --index 2 -t openai
   mmdx card --in note.md -t openai --tone neutral -o note-card.png
   mmdx card --url https://example.com/post -t excalidraw --width 600
+  mmdx report.html -f pdf                     # offline PDF, Chromium print CSS
+  mmdx report.html --preset slide -f pdf      # 16:9 PDF deck
+  mmdx preview report.html                    # edit / annotate / export in browser
+  mmdx preview report.html --port 4317 --no-open
 `;
 
 interface Options {
   inputs: string[];
   out: string | null;
-  format: 'svg' | 'png' | 'both';
+  format: 'svg' | 'png' | 'both' | 'pdf';
   formatExplicit: boolean;
   theme: string;
   tone: ToneName | null;
@@ -281,8 +289,12 @@ function parseArgs(argv: string[]): Options {
     }
   }
   if (!o.inputs.length) { process.stdout.write(help()); process.exit(2); }
-  if (!['svg', 'png', 'both'].includes(o.format)) {
-    console.error(`mmdx: --format must be svg|png|both, got "${o.format}"`);
+  if (!['svg', 'png', 'both', 'pdf'].includes(o.format)) {
+    console.error(`mmdx: --format must be svg|png|both|pdf, got "${o.format}"`);
+    process.exit(2);
+  }
+  if (o.format === 'pdf' && o.inputs.some((i) => !/\.html?$/i.test(i))) {
+    console.error('mmdx: --format pdf applies to .html documents only');
     process.exit(2);
   }
   if (o.preset) {
@@ -440,6 +452,10 @@ async function main(): Promise<void> {
     const { runEditCommand } = await import('./editor/server.ts');
     process.exit(await runEditCommand(process.argv.slice(3), VERSION));
   }
+  if (process.argv[2] === 'preview') {
+    const { runPreviewCommand } = await import('./preview.ts');
+    process.exit(await runPreviewCommand(process.argv.slice(3), VERSION));
+  }
   const o = parseArgs(process.argv.slice(2));
   let metaExtra: Record<string, string> = {};
   try {
@@ -574,11 +590,11 @@ async function main(): Promise<void> {
     : blocks;
 
   const exact =
-    o.out && selected.length === 1 && /\.(svg|png)$/i.test(o.out) ? path.resolve(o.out) : null;
+    o.out && selected.length === 1 && /\.(svg|png|pdf)$/i.test(o.out) ? path.resolve(o.out) : null;
   const dir = exact ? path.dirname(exact) : o.out ? path.resolve(o.out) : path.dirname(path.resolve(selected[0].input === '-' ? '.' : selected[0].input));
   fs.mkdirSync(dir, { recursive: true });
   const outFileFor = (b: Block, ext: string): string => {
-    if (exact) return exact.replace(/\.(svg|png)$/i, `.${ext}`);
+    if (exact) return exact.replace(/\.(svg|png|pdf)$/i, `.${ext}`);
     const keepStem = (selected.length === 1 && !o.index) || b.input.endsWith('.mmd');
     const stem = keepStem ? b.base : `${b.base}-m${b.index}`;
     return path.join(dir, `${stem}.${ext}`);
@@ -710,12 +726,36 @@ async function main(): Promise<void> {
 
         if (b.kind === 'html') {
           // authored document: keep its own background unless --background
-          const png = await renderer.renderDocument(b.code, o.background, label);
-          const lint = renderer.docLintWarnings.map((w) => {
-            const i = w.indexOf(':');
-            return { input: b.input, index: b.index, code: w.slice(0, i), message: w.slice(i + 2) };
-          });
-          return { files: writePngOnly(b, png, o.title ?? htmlTitle(b.code), undefined, null), warnings: lint };
+          const files: string[] = [];
+          const wantPng = o.format !== 'pdf';
+          const wantPdf = o.format === 'pdf' || (o.formatExplicit && o.format === 'both');
+          const warnings: JsonWarning[] = [];
+          if (wantPng) {
+            const png = await renderer.renderDocument(b.code, o.background, label);
+            warnings.push(...renderer.docLintWarnings.map((w) => {
+              const i = w.indexOf(':');
+              return { input: b.input, index: b.index, code: w.slice(0, i), message: w.slice(i + 2) };
+            }));
+            files.push(...writePngOnly(b, png, o.title ?? htmlTitle(b.code), undefined, null));
+          }
+          if (wantPdf) {
+            const pdf = await renderer.renderDocumentPdf(b.code, {
+              preset: o.preset,
+              background: o.background,
+              url: pathToFileURL(path.resolve(b.input)).href,
+              label,
+            });
+            if (!wantPng) {
+              warnings.push(...renderer.docLintWarnings.map((w) => {
+                const i = w.indexOf(':');
+                return { input: b.input, index: b.index, code: w.slice(0, i), message: w.slice(i + 2) };
+              }));
+            }
+            const f = outFileFor(b, 'pdf');
+            fs.writeFileSync(f, pdf);
+            files.push(f);
+          }
+          return { files, warnings };
         }
 
         if (HTML_KINDS.has(b.kind)) {

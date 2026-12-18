@@ -19,6 +19,7 @@
 | 🎭 风格画廊 | [docs/GALLERY.md](docs/GALLERY.md) | 同一案例在八套主题下的流程图 / 饼图 / KPI / 卡片 / 表格对照 |
 | 🏗 专业场景图 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | `architecture-beta` / C4 / K8s 集群与服务路径 / ChatGPT 风技术解释图的语法、色板、边界与示例 |
 | 🧪 质量门禁 | [docs/QUALITY.md](docs/QUALITY.md) | 像素 lint 覆盖、已知盲区、发布前许可证清单 |
+| 📄 HTML 预览与 PDF 导出 | [docs/research-html-pdf-preview.md](docs/research-html-pdf-preview.md) | 调研 + 落地记录：Gemini / Codex 基线对比、预览工作台（改字 / 批注 / 反馈 / 回写 / 导出 PDF）与 EPUB 暂缓理由 |
 | 🖋 手绘 editorial 规格 | [skill/editorial/](skill/editorial/README.md) | vendored diagram-design 规格（MIT）：偶发封面 / 方案插图按其规格手绘 HTML，`mmdx file.html --scale 3` 导出 |
 | 📃 叙事解释页规格 | [skill/explain/](skill/explain/README.md) | vendored visual-explainer 规格化改造版（MIT）：解释页 / 评审页 / recap / 幻灯片页用 starter 装配 HTML，同命令导出 |
 | 📚 skill 参考速查 | [skill/references/](skill/references/) | 围栏语法、图型示例、主题与 Pele 配置、排障四篇按需读取 |
@@ -34,7 +35,8 @@
 - **像素级均匀留白**：每张图二次裁切到墨迹包围盒，四边留白对称是构造保证，不靠引擎不可靠的 viewBox
 - **扩展块**：```table / ```list / ```card / ```chart / ```kpi / ```compare / ```vs / ```funnel / ```task / ```progress / ```gauge / ```heatmap / ```swimlane 直出 PNG
 - **办公交付**：`--preset slide|a4|square|column`、图题/来源/单位 chrome、`--brand` 强调色；agent 友好的 `--json`（含 `warnings`）
-- **整页 HTML 截图**：`mmdx page.html` 原样截图为 PNG（fullPage，只出 PNG）——系统 Edge、免 Playwright、保留页面自身样式/脚本/背景；配套 vendored 的 [diagram-design](skill/editorial/README.md) 规格可手绘 editorial 图再导出
+- **整页 HTML 截图与 PDF**：`mmdx page.html` 原样截图为 PNG（fullPage）或导出 PDF（`-f pdf` / `-f both`，Chromium 打印 CSS + `@page` 分页）——系统 Edge、免 Playwright、保留页面自身样式/脚本/背景；配套 vendored 的 [diagram-design](skill/editorial/README.md) 规格可手绘 editorial 图再导出
+- **HTML 预览工作台**：`mmdx preview page.html` 在本机起沙箱 iframe 预览——双击 / 编辑模式改字，划选文字或点选元素加批注，右侧汇总批注与文字修改，一键复制结构化 Markdown 反馈交给下一轮 AI，可回写 HTML 与就地导出 PDF；状态落在输入旁的 `.mmdx/<file>.review.json`
 - **figure lint**：`.html` 输入导出时自动体检 figure——越界（`figure-overflow`）、压字/压形（`figure-text-overlap`）、粘连（`figure-text-adhesion`）、有效字号 <11px（`figure-small-text`）、缺 caption（`figure-uncaptioned`）、缺 `aria-label`（`svg-aria-label`），消息带坐标进 `--json.warnings`
 - **explain 叙事档**：`skill/explain/` 提供 instrument / blueprint / paper / editorial 四个 register starter（已内联 kit 设计系统与拉丁字体），复制 → 编辑页身 → `mmdx name.html --scale 3`
 
@@ -85,6 +87,8 @@ mmdx diagram.mmd -o out/arch.svg            # 精确命名，同目录附带 .pn
 mmdx page.html -o out/page.png --scale 2    # 整页 HTML 原样截图（免 Playwright）
 mmdx diagram.mmd -f png --png-colors off    # 保留 RGBA（默认 auto 按主题量化，约 1/3 体积）
 mmdx doc.md -f png --png-quality best       # 质量优先（更慢、略大）
+mmdx report.html -f pdf                     # HTML → PDF（Chromium 打印分页）
+mmdx preview report.html                    # 本地预览：改字 / 批注 / 复制反馈 / 回写 / 导出 PDF
 mmdx report.md --index 2 --title "架构总览" --title-pos bottom
 mmdx doc.md -t tech --background transparent -f png --json
 mmdx doc.md --title "架构总览" --author "张三" --copyright "© 2026 Acme"
@@ -102,7 +106,7 @@ mmdx doc.md --no-meta
 
 `--meta key=value` 可重复，`--no-meta` 全部关闭；`mmdx card` 与 `mmdx edit` 的导出同样生效。完整字段表与读取方式见 [HUMAN_GUIDE 图片元信息](docs/HUMAN_GUIDE.md#图片元信息)。
 
-Markdown 围栏：`mermaid`（图表）以及 `table` / `list` / `card` / `chart` / `kpi` / `compare` / `vs` / `funnel` / `task` / `progress` / `gauge` / `heatmap` / `swimlane`（扩展块，PNG only）。贴 PPT 用 `mmdx doc.md --preset slide --title "…" --source "…"`。贴聊天/窄栏用 `--preset column`。独立 `.html` 文件整页截图（保留页面自身样式与背景，内嵌中文字体兜底 CJK），见 [HUMAN_GUIDE](docs/HUMAN_GUIDE.md#html-整页截图)。
+Markdown 围栏：`mermaid`（图表）以及 `table` / `list` / `card` / `chart` / `kpi` / `compare` / `vs` / `funnel` / `task` / `progress` / `gauge` / `heatmap` / `swimlane`（扩展块，PNG only）。贴 PPT 用 `mmdx doc.md --preset slide --title "…" --source "…"`。贴聊天/窄栏用 `--preset column`。独立 `.html` 文件整页截图 / PDF 导出 / 本地预览（保留页面自身样式与背景，内嵌中文字体兜底 CJK），见 [HUMAN_GUIDE](docs/HUMAN_GUIDE.md#html-整页截图与预览)。
 
 **卡片墙** —— ```card 围栏，约定语法：每行一张卡，`emoji | 标题 | 描述`（emoji 与描述可省略）：
 

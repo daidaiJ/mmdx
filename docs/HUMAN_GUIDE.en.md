@@ -15,7 +15,7 @@ This guide targets **human users** and covers installing mmdx, the full CLI refe
 - [Interactive editing / manual touch-ups](#interactive-editing--manual-touch-ups)
 - [Full CLI reference](#full-cli-reference)
 - [Extension blocks](#extension-blocks)
-- [Whole-page HTML screenshots](#whole-page-html-screenshots)
+- [Whole-page HTML screenshots, PDF and preview](#whole-page-html-screenshots-pdf-and-preview)
 - [Theming](#theming)
 - [Performance tuning](#performance-tuning)
 - [Troubleshooting](#troubleshooting)
@@ -84,7 +84,7 @@ Four input forms:
 |---|---|
 | `.md` file | Renders all ```mermaid fences plus extension fences (table/list/card/chart/kpi/compare/funnel/task/progress/swimlane/gauge/vs/heatmap) |
 | `.mmd` file | Renders a single mermaid diagram |
-| `.html` / `.htm` file | Screenshots the page as-is to PNG (fullPage, PNG only) — see [Whole-page HTML screenshots](#whole-page-html-screenshots) |
+| `.html` / `.htm` file | Screenshots the page as-is to PNG (fullPage) or exports PDF (`-f pdf` / `-f both`); `mmdx preview` opens the review workspace — see [Whole-page HTML screenshots, PDF and preview](#whole-page-html-screenshots-pdf-and-preview) |
 | `-` (stdin) | Reads a single mermaid diagram from standard input |
 
 Output naming: by default next to the input, `<name>-m<N>.svg/.png` numbered by block order; `-o` sets the output directory; when the input holds exactly one diagram, `-o` may be an exact filename.
@@ -107,7 +107,7 @@ The project lives in `.mmdx/<slug>/` beside the source (`draft.svg` / `working.s
 | Flag | Meaning |
 | --- | --- |
 | `-o, --out <path>` | Output directory; exact filename when input has one diagram (default: next to input) |
-| `-f, --format <fmt>` | `svg` \| `png` \| `both` (default both; `--preset` defaults to png unless `-f` is explicit) |
+| `-f, --format <fmt>` | `svg` \| `png` \| `both` \| `pdf` (default both; `--preset` defaults to png unless `-f` is explicit). `pdf` applies to `.html` input only; on `.html`, explicit `both` writes PNG + PDF and anything else means PNG |
 | `-t, --theme <name>` | `tech` (default) · `openai` · `excalidraw` · `ios` · `acnh` · `epaper` · `zed` · `zed-light` |
 | `--tone <name>` | `paper` \| `neutral` \| `product`; structural block overrides (radius/shadow/display type/table headers), and `paper` also repaints the diagram onto a ruled off-white sheet |
 | `--style-fill <mode>` | `solid` (default) \| `hachure`; `excalidraw` only |
@@ -225,14 +225,38 @@ Besides mermaid diagrams, common markdown structures render directly into styled
 
 Syntax, limits, and one sample image per fence: **[extension-block gallery](EXTENSIONS.en.md)**.
 
-## Whole-page HTML screenshots
+## Whole-page HTML screenshots, PDF and preview
 
-A `file.html` input screenshots the whole page **as-is to PNG** (fullPage, PNG only): the page keeps its own styles, scripts, and background; `--width` is the layout viewport (an explicit narrower `body` width wins); `--scale` / `--background` still apply. Passing `-f svg` still writes PNG and prints `... renders to PNG only` on stderr.
+A `file.html` input **screenshots / exports the page as-is**: the page keeps its own styles, scripts, and background; `--width` is the layout viewport (an explicit narrower `body` width wins); `--scale` / `--background` still apply. Passing `-f svg` still writes PNG and prints `... renders to PNG only` on stderr.
 
 ```bash
 mmdx page.html -o out/page.png --scale 3
 mmdx page.html --background transparent   # transparent only when passed explicitly
+mmdx report.html -f pdf                   # A4 PDF (Chromium print CSS + @page)
+mmdx report.html --preset slide -f pdf    # 16:9 slide PDF
+mmdx report.html -f both                  # PNG + PDF
 ```
+
+- **PDF export**: reuses the same Chromium with `printBackground: true` and `preferCSSPageSize: true`, so in-page `@page` and `@media print` rules apply. Presets: A4 by default (`a4` and `column` both use A4 paper with 12mm margins), `slide` is 16.667×9.375in, `square` is 11.25×11.25in. Output is `<input>.pdf` next to the input; `-o` may name an exact `.pdf` file.
+- **Preview workspace `mmdx preview <file.html>`**: serves a temporary local server on `127.0.0.1` (random port with a per-run token); pass `--no-open` to skip launching the browser, `--port <n>` to pin the port. The document renders in an opaque-origin sandbox iframe, running its own styles and scripts as-is:
+
+  | Action | How |
+  | --- | --- |
+  | Edit text | Double-click a body paragraph, or toggle "编辑文字" and click; text leaves only, committed on blur / `Esc`, recorded in the edits list |
+  | Text annotation | Select text → floating "＋ 批注" → write the comment (`Ctrl+Enter` submits) |
+  | Element annotation | Toggle "元素批注" → click an element → write the comment |
+  | Copy feedback | "复制反馈" copies a structured Markdown prompt (open annotations + all manual edits) for the next AI turn; state is persisted to `.mmdx/<file>.review.json` next to the input |
+  | Save HTML | "保存 HTML" or `Ctrl+S` writes the edited DOM back to the source file (backup review JSON kept) |
+  | Export PDF | "导出 PDF" runs the Chromium print pipeline with the chosen `--preset`; result lands next to the input |
+  | Manage annotations | The sidebar list can mark an annotation resolved (feedback carries open ones only) |
+
+  ```bash
+  mmdx preview report.html
+  mmdx preview report.html --no-open --port 4317
+  mmdx preview report.html --preset slide
+  ```
+
+  Notes: under preview, `--preset` accepts `a4` (default, `column` also A4), `slide`, `square`; `--browser <path>` overrides the Chromium used for PDF export. A saved HTML drops the editor-injected attributes and the bridge script. Full research and design rationale live in [research-html-pdf-preview.md](research-html-pdf-preview.md).
 
 - **CJK fallback (three families)**: the bundled Noto Sans SC / Noto Serif SC (variable weight) / LXGW WenKai are aliased over the CJK ranges of the `sans-serif` / `serif` fallback chains — the page's declared Latin type renders as-is, Chinese body text resolves to the sans face, serif-stack Chinese to the serif face, and hand-drawn annotations get kai via `'LXGW WenKai'`, offline-identical; CJK webfonts the page declares itself still win. Fences and mermaid keep the sans face alone and never load the other two.
 - **Figure lint**: every figure is inspected on export; findings land in `--json.warnings` with figure number, text, viewBox coordinates, and direction — fix the source by coordinates and ship at zero.
@@ -362,9 +386,12 @@ Pipeline facts: one Chromium instance + page pool + bounded workers; the only en
 | SVG loses color in Office | `--svg-themeable` was used | Drop the flag (hex is baked by default), or use `-f png` |
 | Text overlapped by edges | Manual `style` changed the background, defeating the theme's label mask | Remove manual styles; use classDef only to emphasize individual nodes |
 | Same-named md files overwriting each other in one `-o` dir | Naming collision | Separate directories, or use `--index` to export specific blocks |
-| `.html` input with `-f svg` prints `renders to PNG only` | Normal degradation | Whole-page shots are PNG only; use mermaid SVG when you need vectors |
+| `.html` input with `-f svg` prints `renders to PNG only` | Normal degradation | Whole-page shots produce PNG; use mermaid SVG for vectors, or switch to `-f pdf` / `-f both` |
+| `--format pdf applies to .html documents only` | `-f pdf` used on `.md` / `.mmd` | Only `.html` / `.htm` export PDF; diagrams use png / svg |
+| Preview port already in use | `--port` named a busy port | Omit `--port` for a random port, or pick another |
+| Annotations / edits missing from feedback | Annotation resolved, or the edit was never committed | Feedback carries open annotations only; check the list, commit edits by blurring / `Ctrl+Enter` |
 | `.html` input ignores `-t` / `--tone` / `--title` | Those are fence flags | The page carries its own styles and layout; theme and caption chrome are not overlaid |
-| `--json.warnings` shows `figure-*` / `svg-aria-label` | Hand-drawn figure geometry or structure | Fix the source by the figure number and coordinates, see [whole-page HTML screenshots](#whole-page-html-screenshots) |
+| `--json.warnings` shows `figure-*` / `svg-aria-label` | Hand-drawn figure geometry or structure | Fix the source by the figure number and coordinates, see [whole-page HTML screenshots, PDF and preview](#whole-page-html-screenshots-pdf-and-preview) |
 | `column-landscape` / `column-shrink` | Flowchart too wide under `--preset column` | Switch to `flowchart TD` or split; do not raise `--width` |
 
 Rule of thumb: **exit 2 = wrong flags; Parsing error = wrong diagram; look the error up in the table before reinstalling anything**.

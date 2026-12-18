@@ -4,6 +4,17 @@
 
 ## 🔄 Handoff 摘要
 
+### HTML 预览工作台与 PDF 导出 — v2.5.0
+
+- **当前状态（2026-12-18，基于 v2.4.0）：** `-f pdf` / `-f both` 支持 `.html` 输入（Chromium 打印管线、`@page`、默认 A4 12mm、`slide` 16.667×9.375in、`square` 11.25×11.25in；`-f pdf` 非 HTML 报错 exit 2）；`mmdx preview <file.html>` 落地为 `src/preview.ts` + `src/preview-bridge.js` / `preview-host.js` / `preview-host.css`：127.0.0.1 + 每次运行 token、opaque-origin 沙箱 iframe、`postMessage` 桥接、文本叶子 `contenteditable` 改字、文字（selector+quote）/ 元素批注、resolved、结构化 Markdown 反馈（复制 + `.mmdx/<file>.review.json`）、保存 HTML（剥离注入）、导出 PDF。未引入 Tiptap/React/Paged.js 等，运行时零新增依赖；EPUB 按要求暂缓。与 v2.2.0 的 `mmdx edit`（画布）并存，互不依赖。
+- **验证：** `bun run typecheck` 通过；`bun run test` **242/242**（在 227 项基础上新增 `PDF export + preview workspace` 段）；浏览器 E2E 已验证改字记录、文字/元素批注、resolved、复制反馈 toast、A4 2 页 PDF、保存无 bridge/contenteditable 泄漏、sidecar 持久化、刷新重锚与编辑保留、pending edit 在点保存时主动 finishEditing、桌面/移动无横向溢出（模型无法目测截图，只做 DOM/尺寸断言）；编译 exe 冒烟 `-f pdf` 与 `preview` 路由（host 200、坏 token 403）。
+- **文档：** README / HUMAN_GUIDE / AGENT_GUIDE / EXTENSIONS 中英、`skill/references/troubleshooting.md`、`docs/QUALITY.md` 测试数、CHANGELOG 中英 `[2.5.0]`、`release-notes-v2.5.0.md`、调研落盘 `docs/research-html-pdf-preview.md`（§8 落地记录）。
+- **详情指针：** [`docs/research-html-pdf-preview.md`](docs/research-html-pdf-preview.md)
+- **未验证事项：**
+  - [ ] 用户在真实浏览器里目测预览 UI（含移动端视觉）
+  - [ ] EPUB（暂缓）
+  - [ ] Paged.js 实时分页预览 / 富文本编辑器内核（后续选项）
+
 ### Pele 1.13.0 + v2.4.0 覆盖发布 — 已完成（2026-11-28）
 
 - **当前状态（2026-11-28）：** `pele@1.9.0` → `1.13.0`（MIT，无新增依赖；browser bundle 706,153 → 733,670 B）。升级覆盖 1.9.1 的 XML 合法性修复、1.10.x 的解析 / 错误定位修复、1.11 的 `monospace`、1.12 的自定义填充对比色与全不透明填充、1.13 的 Mermaid 系列色板变量与连线 / 子图布局改进。
@@ -69,7 +80,7 @@
 
 ### 质量门禁与发布 — in-progress
 
-- **当前状态：** `src/lint.ts` 覆盖 DOM 几何、SVG 标签溢出、渲染态文本对比度（WCAG 分档：小字 4.5:1 / 大字 3:1）、PNG 边缘裁切、`diffPng` 确定性；叠加底部长空白规则与超长列表 fixture，当前 227/227。`scripts/lint-visuals.ts` 遍历八套主题输出可读报告（16/16，无 issue），`scripts/lint-a11y.ts` 输出逐主题的对比度与色觉报告。实测：44,548px 列表底部 51px、56,952px 流程图底部 22px、各主题双跑像素差 0。
+- **当前状态：** `src/lint.ts` 覆盖 DOM 几何、SVG 标签溢出、渲染态文本对比度（WCAG 分档：小字 4.5:1 / 大字 3:1）、PNG 边缘裁切、`diffPng` 确定性；叠加底部长空白规则与超长列表 fixture，当前 242/242。`scripts/lint-visuals.ts` 遍历八套主题输出可读报告（16/16，无 issue），`scripts/lint-a11y.ts` 输出逐主题的对比度与色觉报告。实测：44,548px 列表底部 51px、56,952px 流程图底部 22px、各主题双跑像素差 0。
 - **规划：** 若引入 `foreignObject` 渲染路径需补文本度量、全图型确定性（HTML 块的文本对比度已是 4.5:1 档）、固定 CI 后的 pixelmatch 基准图；参考 Playwright / jest-image-snapshot / reg-suit 策略，详见 [`docs/QUALITY.md`](docs/QUALITY.md)。
 - **发布前：** 第三方组件与字体清单在 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)（8 个字体家族的 OFL 全文在 `assets/fonts/OFL-*.txt`，其余在 `licenses/`）；发布包必须一并携带。传递依赖清单需从 lockfile 重新生成。
 

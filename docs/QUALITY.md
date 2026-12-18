@@ -23,7 +23,7 @@
 - **图片元信息**：CLI / card / edit 的 PNG / SVG 默认带 `Title` / `Author` / `Copyright` / `Creation Time` / `Software` / `Version` / `Theme` / `Tone` / `Source` 与自定义字段；`unit/meta-*`、`cli/meta-image`、`cli/card-meta` 断言 PNG 文本块、SVG RDF、`--no-meta` 关闭与非法参数。元信息在量化 / svgo 之后写入，不参与像素确定性比较。
 - **契约**：`ThemeSpec` 必需字段、`shapeCoverage`、`--style-fill`、块版式 CSS、CLI 退出码/命名/JSON/并发。
 
-当前基线：`225/225 passed`（`mmdx card` 在 bun 下的 `buf.readUInt32BE` 问题已修：`src/card.ts` 的 `pngSize()` 先 `Buffer.from()`）；`scripts/lint-visuals.ts` 16/16、`scripts/lint-a11y.ts` 全部通过。已用 2x 渲染验证过长页面：44,548px 高的列表底部留白 51px，56,952px 高的流程图底部留白 22px；Excalidraw 流程图连续两次渲染像素差为 0。
+当前基线：`242/242 passed`（`mmdx card` 在 bun 下的 `buf.readUInt32BE` 问题已修：`src/card.ts` 的 `pngSize()` 先 `Buffer.from()`）；`scripts/lint-visuals.ts` 16/16、`scripts/lint-a11y.ts` 全部通过。已用 2x 渲染验证过长页面：44,548px 高的列表底部留白 51px，56,952px 高的流程图底部留白 22px；Excalidraw 流程图连续两次渲染像素差为 0。
 
 色板门槛的实测极值：`fg` 最低 8.35:1（`acnh`）、`muted` 最低 4.54:1（`ios`）、形状描边对底最低 3.06:1（`zed-light` state）、连线对底最低 3.11:1（`--tone paper`）、8 色系列色觉最低 ΔE 0.040、系列色对底最低 3.01:1（`zed`）。
 

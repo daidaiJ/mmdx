@@ -15,7 +15,7 @@
 - [交互式编辑 / 手动微调](#交互式编辑--手动微调)
 - [CLI 全参数参考](#cli-全参数参考)
 - [扩展块](#扩展块)
-- [HTML 整页截图](#html-整页截图)
+- [HTML 整页截图与预览](#html-整页截图与预览)
 - [主题定制](#主题定制)
 - [性能调优](#性能调优)
 - [排障](#排障)
@@ -84,7 +84,7 @@ mmdx doc.md --list                          # 只列出找到的围栏块，不�
 |---|---|
 | `.md` 文件 | 渲染其中所有 ```mermaid 与扩展围栏（table/list/card/chart/kpi/compare/funnel/task/progress/swimlane/gauge/vs/heatmap） |
 | `.mmd` 文件 | 渲染单个 mermaid 图 |
-| `.html` / `.htm` 文件 | 整页原样截图为 PNG（fullPage，只出 PNG），见 [HTML 整页截图](#html-整页截图) |
+| `.html` / `.htm` 文件 | 整页原样截图为 PNG（fullPage）或导出 PDF（`-f pdf` / `-f both`）；`mmdx preview` 打开预览工作台，见 [HTML 整页截图与预览](#html-整页截图与预览) |
 | `-`（stdin） | 从标准输入读单个 mermaid 图 |
 
 输出命名：默认与输入同目录，`<名字>-m<N>.svg/.png` 按块序号编号；`-o` 指定输出目录；输入只含一个图时 `-o` 可以是精确文件名。
@@ -107,7 +107,7 @@ mmdx edit diagram.mmd --project .mmdx/arch   # 单图 / 指定工程目录
 | 参数 | 说明 |
 | --- | --- |
 | `-o, --out <path>` | 输出目录；单图输入时可为精确文件名（默认与输入同目录） |
-| `-f, --format <fmt>` | `svg` \| `png` \| `both`（默认 both；`--preset` 未显式 `-f` 时默认 png） |
+| `-f, --format <fmt>` | `svg` \| `png` \| `both` \| `pdf`（默认 both；`--preset` 未显式 `-f` 时默认 png）。`pdf` 只适用于 `.html` 输入；`.html` 下显式 `both` 写 PNG + PDF，其余按 PNG |
 | `-t, --theme <name>` | `tech`（默认）· `openai` · `excalidraw` · `ios` · `acnh` · `epaper` · `zed` · `zed-light` |
 | `--tone <name>` | `paper` \| `neutral` \| `product`；改块版式结构（圆角/阴影/标题字体/表格头），`paper` 另把图的配色换成灰白纸底 + 网格线 |
 | `--style-fill <mode>` | `solid`（默认）\| `hachure`；仅 `excalidraw` 生效 |
@@ -225,14 +225,38 @@ mmdx card --url https://example.com/post -t openai --tone paper --json
 
 语法、上限与每种一张样图见 **[扩展块图鉴](EXTENSIONS.md)**。
 
-## HTML 整页截图
+## HTML 整页截图与预览
 
-`file.html` 作为输入时，整页 HTML **原样截图为 PNG**（fullPage，只出 PNG）：保留页面自身的样式、脚本与背景，`--width` 是布局视口（页面显式 `body` 宽度更窄时以 body 为准），`--scale` / `--background` 照常生效。显式传 `-f svg` 时仍只写 PNG，并在 stderr 提示 `... renders to PNG only`。
+`file.html` 作为输入时，整页 HTML **原样截图 / 导出**：保留页面自身的样式、脚本与背景，`--width` 是布局视口（页面显式 `body` 宽度更窄时以 body 为准），`--scale` / `--background` 照常生效。显式传 `-f svg` 时仍只写 PNG，并在 stderr 提示 `... renders to PNG only`。
 
 ```bash
 mmdx page.html -o out/page.png --scale 3
 mmdx page.html --background transparent   # 显式覆盖才有透明背景
+mmdx report.html -f pdf                   # A4 PDF（Chromium print CSS + @page）
+mmdx report.html --preset slide -f pdf    # 16:9 幻灯片 PDF
+mmdx report.html -f both                  # PNG + PDF
 ```
+
+- **PDF 导出**：复用同一个 Chromium，`printBackground: true`、`preferCSSPageSize: true`，页内 `@page` 与 `@media print` 生效。尺寸预设：默认 A4（`a4` 与 `column` 都按 A4 纸，页边距 12mm），`slide` 为 16.667×9.375in，`square` 为 11.25×11.25in。输出默认与输入同目录同名 `.pdf`，`-o` 可给精确 `.pdf` 文件名。
+- **预览工作台 `mmdx preview <file.html>`**：本机 `127.0.0.1` 起临时服务（随机端口，带一次性 token），不自动打开浏览器时加 `--no-open`，固定端口 `--port <n>`。文档在 opaque-origin 沙箱 iframe 里渲染，页面自身样式/脚本原样运行：
+
+  | 操作 | 用法 |
+  | --- | --- |
+  | 改文字 | 双击正文段落，或点「编辑文字」后点选；只改文本叶子，`Esc` / 失焦提交，记入「文字修改」列表 |
+  | 文字批注 | 划选文字 → 点浮动「＋ 批注」→ 写评论（`Ctrl+Enter` 提交） |
+  | 元素批注 | 点「元素批注」→ 点页面元素 → 写评论 |
+  | 复制反馈 | 「复制反馈」复制结构化 Markdown（open 批注 + 全部手动修改），直接贴给下一轮 AI；同时持久化到输入旁的 `.mmdx/<file>.review.json` |
+  | 保存 HTML | 「保存 HTML」或 `Ctrl+S` 把编辑后的 DOM 写回源文件（备份 review JSON 保留） |
+  | 导出 PDF | 「导出 PDF」按当前 `--preset` 走 Chromium 打印管线，结果与输入同目录 |
+  | 批注管理 | 右侧列表可标 resolved（反馈里只带 open 批注） |
+
+  ```bash
+  mmdx preview report.html
+  mmdx preview report.html --no-open --port 4317
+  mmdx preview report.html --preset slide
+  ```
+
+  说明：`--preset` 在 preview 下支持 `a4`（默认，`column` 也按 A4）、`slide`、`square`；`--browser <path>` 覆盖导出 PDF 的 Chromium。保存后的 HTML 不带编辑器注入的属性和桥接脚本。预览/PDF 的完整调研与设计取舍见 [research-html-pdf-preview.md](research-html-pdf-preview.md)。
 
 - **中文字体兜底（三家族）**：内嵌 Noto Sans SC / Noto Serif SC（可变字重）/ 霞鹜文楷，按 CJK 码位区间 alias 到 `sans-serif` / `serif` 兜底链——页面声明的西文字体原样渲染，中文黑体走 sans、衬线栈中文落宋体、手绘标注写 `'LXGW WenKai'` 得楷体，离线一致；页面自己声明的中文字体仍然优先。围栏与 mermaid 路径只注入黑体，不吃这三套字体。
 - **figure lint**：导出时自动体检每个 figure，结果进 `--json.warnings`，消息带图号、文本、viewBox 坐标与方向；按坐标改源码，修到清零再交付。
@@ -374,9 +398,12 @@ page-init       ~1.0s ×页     screenshot      ~90ms ×图（含像素级二次
 | SVG 放进 Office 颜色丢失 | 使用了 `--svg-themeable` | 去掉该 flag（默认烘焙 hex），或改 `-f png` |
 | 文字被连线压住 | 手动 `style` 改了背景，覆盖主题的标签遮罩 | 去掉手动 style，仅强调个别节点可用 `classDef` |
 | 同名 md 导出到同一 `-o` 目录互相覆盖 | 命名冲突 | 分目录，或用 `--index` 只导指定块 |
-| `.html` 输入加 `-f svg`，stderr 提示 `renders to PNG only` | 正常降级 | 整页截图只有 PNG；需要矢量就用 mermaid 图型的 SVG |
+| `.html` 输入加 `-f svg`，stderr 提示 `renders to PNG only` | 正常降级 | 整页截图输出 PNG；需要矢量就用 mermaid 图型的 SVG，或改 `-f pdf` / `-f both` |
+| `--format pdf applies to .html documents only` | `-f pdf` 用在 `.md` / `.mmd` | 只有 `.html` / `.htm` 支持 PDF；图型导出用 png / svg |
+| 预览打开后端口被占 | `--port` 指定了已占用端口 | 不传 `--port` 用随机端口，或换一个 |
+| 预览里批注 / 改字没进反馈 | 批注已标 resolved，或文字编辑未提交 | 只输出 open 批注；点开列表确认，编辑失焦 / `Ctrl+Enter` 提交 |
 | `.html` 输入时 `-t` / `--tone` / `--title` 看不出效果 | 这些是围栏参数 | HTML 页自带样式与版式，截图不叠加主题或图题层 |
-| `--json.warnings` 出现 `figure-*` / `svg-aria-label` | 手绘 figure 几何或结构问题 | 按消息里的图号与坐标改源码，见 [HTML 整页截图](#html-整页截图) |
+| `--json.warnings` 出现 `figure-*` / `svg-aria-label` | 手绘 figure 几何或结构问题 | 按消息里的图号与坐标改源码，见 [HTML 整页截图与预览](#html-整页截图与预览) |
 | `column-landscape` / `column-shrink` | `--preset column` 下流程图太宽 | 改 `flowchart TD` 或拆图；不要加大 `--width` |
 
 总原则：**exit 2 = 参数错；Parsing error = 图写错；报错关键词先查表，别盲目重装环境**。
